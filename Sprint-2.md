@@ -30,19 +30,7 @@ The responsibility assignments below follow the team's existing sprint plan; the
 
 The client sends authenticated requests to a versioned NestJS API. PostgreSQL stores operational data, generated recommendations and analytics events. BQ2, BQ4 and BQ5 answer immediate user questions. BQ8 groups historical interactions by the explanation associated with the server's recommendation.
 
-```mermaid
-flowchart TD
-    IOS[SwiftUI client] -->|Context and authenticated requests| API[NestJS REST API]
-    ANDROID[Android client: shared system design] --> API
-    API --> DB[(PostgreSQL)]
-    ROUTES[Route provider adapter] --> API
-    DB --> OPER[BQ2, BQ4 and BQ5 processing]
-    OPER -->|Results and recommendationId| API
-    API --> IOS
-    IOS -->|Impression and selection events| EVENTS[Analytics ingestion]
-    EVENTS --> DB
-    DB --> METRICS[BQ8 explanation selection metrics]
-```
+![Analytics pipeline](https://raw.githubusercontent.com/wiki/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/images/sprint-2/analytics-pipeline.png)
 
 ### Event contract
 
@@ -62,25 +50,7 @@ The shared design uses one NestJS backend for Swift and Kotlin clients. It centr
 
 The iOS source was inspected at the revision above. Backend descriptions were cross-checked against the local `CampusMealBack` source. Android implementation and a production deployment were not independently validated in this review.
 
-```mermaid
-flowchart LR
-    subgraph Client[iOS application]
-        V[SwiftUI feature views]
-        C[ContextStore and LocationProvider]
-        R[Feature repositories]
-        N[APIClient]
-        S[SessionManager]
-        K[KeychainSessionStore]
-        V --> C
-        V --> R
-        R --> N
-        S --> K
-        S -->|Authorization and refresh callbacks| N
-    end
-    N -->|JSON over HTTP in local development| API[NestJS API]
-    API --> DB[(PostgreSQL)]
-    API --> ROUTE[RouteProviderPort and adapters]
-```
+![iOS application architecture](https://raw.githubusercontent.com/wiki/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/images/sprint-2/ios-architecture.png)
 
 **Why these boundaries:** views handle presentation and interaction; repositories define feature-specific requests; `APIClient` handles serialization and HTTP errors; `SessionManager` owns authentication state and token refresh. Features do not manipulate Keychain or implement their own authentication retry loops. `ContextStore` gives Home, Restaurants and Decision a common context.
 
@@ -99,26 +69,7 @@ flowchart LR
 
 ### Recommendation communication flow
 
-```mermaid
-sequenceDiagram
-    participant User
-    participant View as SwiftUI
-    participant Context as ContextStore
-    participant Repo as DecisionRepository
-    participant API as Backend
-    participant Tracker as AnalyticsTracker
-    User->>View: Save time, budget, diet and location
-    View->>Context: Update MealContext
-    View->>Repo: Compare using current context
-    Repo->>API: POST meal-decisions/compare
-    API-->>Repo: recommendationId and ranked alternatives
-    Repo-->>View: Decoded response
-    View->>Tracker: Record impression when alternatives exist
-    Tracker->>API: POST analytics/events
-    User->>View: Choose an alternative
-    View->>Tracker: Record selection
-    Tracker->>API: POST analytics/events
-```
+![Recommendation communication flow](https://raw.githubusercontent.com/wiki/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/images/sprint-2/recommendation-flow.png)
 
 The shared `recommendationId` links the displayed comparison to analytics. Choosing an alternative marks the UI selection and submits an event; it does not place an order or initiate payment.
 
