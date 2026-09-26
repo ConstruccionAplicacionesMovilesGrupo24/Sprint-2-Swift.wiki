@@ -1,459 +1,233 @@
-<!--
-NOTE FOR THE TEAM (delete this note before publishing):
-- All regular content (tables, code, names) is verified against the real repo.
-- Daniel's blocks (BQ5, Strategy, Adapter, iOS Repository, recommendation flow) are already drafted — Daniel reviews/adjusts them before publishing; this is his individual responsibility.
-- Blocks marked [WRITE HERE: ...] are still pending from Juan Pablo / Natalia / Carlos — per the course's AI policy, each person writes their own rationale.
-- Changes vs. the current wiki: correct names in the BQ table, new "Implemented Features" section (mandatory, didn't exist), corrected API contract, Daniel's patterns added, Swift architecture added, Screenshots section restored with a table + video link.
--->
+# Sprint 2 — CampusMeal iOS
 
-# Sprint 2
+CampusMeal helps students decide whether to cook, walk to a restaurant, or order food according to their available time, budget, dietary preferences and inventory. This page documents the Swift implementation and its integration with the shared backend.
+
+**Reviewed version:** [`develop` at `702b258`](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/tree/702b258), September 25, 2026. The integration into `main` is proposed in [PR #35](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/35); it was open at the time of review. Compilation and source inspection are recorded below; live backend and device validation are separate checks.
 
 ## 1. Implemented Business Questions
 
-[WRITE HERE (team): 1-2 sentences explaining why the team prioritized these 4 questions over the other Sprint 1 candidates. Points to cover: reducing food waste, context-aware recommendations, comparing alternatives, and evaluating which explanation convinces users most — and how this connects the Type 2 questions (immediate answer to the user) with the analytics pipeline (BQ8, historical evaluation).]
+The sprint connects immediate meal decisions with historical measurement. BQ2 makes expiring ingredients visible, BQ4 narrows restaurant choices using context, and BQ5 compares alternatives. BQ8 measures which explanations accompany higher selection rates, providing evidence for later product improvements.
 
-| ID | Business Question | Type | Responsible Member | Brief Rationale |
+The responsibility assignments below follow the team's existing sprint plan; they do not imply that every contribution or peer review has been independently verified.
+
+| ID | Business question | Type | Assigned owner | Rationale and Swift implementation |
 |---|---|---|---|---|
-| BQ2 | Which items in the current user's inventory will expire within the next three days, and in what order should they be consumed? | Type 2 | **Juan Pablo Bedoya Cruz** | [WRITE HERE (Juan Pablo): why this question addresses the food-waste problem identified in Sprint 1. Mention that the backend filters active inventory items, calculates remaining days, and orders them by urgency — implemented in `iOS/Feature/Inventory/InventoryRepository.swift` on the Swift side.] |
-| BQ4 | Which currently open restaurants are reachable within the user's available lunch time and offer at least one meal within the user's budget and dietary preferences? | Type 2 | **Natalia Espitia** | [WRITE HERE (Natalia): why this is the sprint's "context-aware" functionality. Mention that it combines location, time, available lunch time, budget, dietary preferences, restaurant opening hours, and estimated walking time — implemented in `iOS/Feature/Restaurants/RestaurantsRepository.swift` on the Swift side.] |
-| BQ5 | Among cooking, walking to a restaurant, and ordering delivery, which available alternative has the lowest combined estimated time and cost while prioritizing food that expires within three days? | Type 2 | **Daniel Vargas** | This is CampusMeal's main smart feature. It integrates the user's inventory (soon-to-expire ingredients), the restaurant catalog, walking-time estimates from the route provider, and the cost of each alternative. The backend evaluates Cook/Walk/Order with four independent strategies (time, budget, expiration priority, context compatibility — Strategy pattern), averages the four scores, and returns the recommended alternative together with an explanation generated from the dominant strategy. Implemented in `src/recommendations/` (backend, NestJS) and consumed from `iOS/Feature/Decision/DecisionRepository.swift` + `ComparisonView.swift` (Swift). Verified end to end against real seeded data in PostgreSQL. |
-| BQ8 | Which recommendation explanation—lower cost, shorter time, reduced food waste, or better preference match—produces the highest selection rate? | Type 3 | **Carlos Poveda** | [WRITE HERE (Carlos): why this question provides evidence that the analytics pipeline supports product decisions. Mention that the system records impressions, the explanation associated with each recommendation, and the option the user selected, and that these events are aggregated to determine which explanation has the best selection rate — implemented in `iOS/Core/Analytics/AnalyticsTracker.swift` (Swift).] |
+| BQ2 | Which inventory items expire within three days, and in which order should they be consumed? | Type 2 | Juan Pablo Bedoya Cruz | Prioritizing perishable food supports waste reduction. `InventoryRepository` requests the backend's ordered results; Home and Inventory display them. |
+| BQ4 | Which open restaurants fit the user's location, available time, budget and dietary preferences? | Type 2 | Natalia Espitia | A nearby restaurant is useful only if the whole meal fits the user's constraints. `RestaurantsRepository` sends the shared context and returns restaurant and route information. |
+| BQ5 | Which cooking, walking or delivery alternative best balances time, cost, expiration priority and context? | Type 2 | Daniel Vargas | A common comparison makes the trade-offs visible. `DecisionRepository` requests the server's ranked alternatives; `ComparisonView` displays their scores and explanations without recalculating the ranking. |
+| BQ8 | Which recommendation explanation has the highest selection rate? | Type 3 | Carlos Poveda | Recommendation impressions and selections connect an explanation with a subsequent action. `AnalyticsTracker` sends events linked by `recommendationId`; aggregation belongs to the backend. |
 
-### 1.1 Business Question Traceability
+### Business-question traceability
 
-| Business Question | Main Data Sources | Processing | Result |
-|---|---|---|---|
-| BQ2 | User inventory, expiration dates, quantities, and consumption status | Calculate remaining days, filter items expiring within three days, and sort by urgency | Prioritized expiration list in the mobile application |
-| BQ4 | User context, restaurant catalog, menus, prices, opening hours, dietary categories, and routing information | Filter open restaurants, calculate estimated walking time, apply budget and dietary restrictions, and rank valid alternatives | Context-aware restaurant list |
-| BQ5 | Inventory, preparation time, restaurant options, delivery estimates, costs, and expiration risk | Calculate normalized scores for cooking, walking, and ordering via four independent strategies (time, budget, expiration priority, context compatibility); rank the alternatives and generate explanations | Cook / Walk / Order comparison screen |
-| BQ8 | Recommendation impressions, explanation types, selections, timestamps | Calculate the selection rate for each explanation type and compare the results | Recommendation-effectiveness chart |
+| Question | Inputs | Processing boundary | Client result | Evidence |
+|---|---|---|---|---|
+| BQ2 | Authenticated user and `withinDays=3` | Backend inventory filtering and ordering | Expiration list, empty state or retry | [PR #28](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/28) |
+| BQ4 | Coordinates, campus, time, budget, diet, delivery flag and request time | Backend restaurant search and route integration | Restaurant cards, detail, route availability status | [PR #29](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/29) |
+| BQ5 | Shared context and server-side inventory | Backend comparison service | Cook / Walk / Order alternatives and explanations | [PR #30](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/30) |
+| BQ8 | Recommendation id, impression or selection, platform and event timestamp | Backend event ingestion and aggregation | Event submission; no BQ8 dashboard in this Swift target | [PR #31](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/31) |
 
-### 1.2 Relationship With the Analytics Pipeline
+## 2. Analytics Pipeline
 
-The mobile applications and backend generate the data required to answer these Business Questions:
-
-- Inventory changes are recorded when users add, update, consume, or remove food items.
-- Contextual restaurant searches record the filters and context used in each request.
-- Meal comparisons record the alternatives generated, their scores, and their explanations.
-- User selections are recorded as analytics events (idempotent via `clientEventId`, so retries never double-count).
-- The analytics processor aggregates the collected events and produces the results required by each question.
-
-The Type 2 questions provide immediate personalized answers to the user, while BQ8 analyzes accumulated interaction events to support improvements to the recommendation experience.
-
-### 1.3 Individual Responsibilities
-
-Each responsible member must contribute to all the elements required to implement their assigned Business Question:
-
-- Definition of the required data.
-- Backend processing or aggregation logic.
-- API endpoint or analytics query.
-- Connection with the corresponding mobile view or dashboard.
-- Automated tests.
-- Documentation of the implemented solution.
-- Repository evidence through issues, commits, pull requests, and code reviews.
-
----
-
-## CampusMeal Analytics Pipeline
-
-### Pipeline description
-
-The Android and iOS applications collect user preferences, inventory information, context data, and recommendation interactions.
-
-The NestJS REST API receives and validates the data. It also obtains restaurant and route information from an external walking-route provider through a dedicated adapter.
-
-PostgreSQL stores operational records and analytics events in a centralized database.
-
-The operational analytics process uses the stored data to answer:
-
-- BQ2: Which inventory products are close to expiration?
-- BQ4: Which restaurants are appropriate for the user's current context?
-- BQ5: Which option is more convenient among cooking, walking to a restaurant, or ordering food?
-
-The historical analytics process uses recommendation interaction events to answer:
-
-- BQ8: Which recommendation explanations achieve the highest user selection rate?
-
-The backend returns the calculated results through the REST API so that both mobile applications can display the same recommendations.
-
-When users view or select a recommendation, the application sends a new analytics event to the backend (`POST /api/v1/analytics/events`, idempotent via `clientEventId`). This interaction completes the feedback loop used by BQ8.
-
-## CampusMeal Analytics Pipeline
+The client sends authenticated requests to a versioned NestJS API. PostgreSQL stores operational data, generated recommendations and analytics events. BQ2, BQ4 and BQ5 answer immediate user questions. BQ8 groups historical interactions by the explanation associated with the server's recommendation.
 
 ```mermaid
 flowchart TD
-    A["Mobile clients<br/>Android — Kotlin<br/>iOS — Swift"]
-    B["External services<br/>Restaurants and routes"]
-    C["NestJS REST API<br/>Data validation and ingestion"]
-    D["PostgreSQL<br/>Operational data and analytics events"]
-
-    A -->|"User data, context and interactions"| C
-    B -->|"Restaurant and route data"| C
-    C -->|"Validated records"| D
-
-    D --> E["Operational analytics<br/>BQ2, BQ4 and BQ5"]
-    D --> F["Historical analytics<br/>BQ8"]
-
-    E --> G["Expiring-product alerts<br/>Context-aware restaurants<br/>Cook–walk–order comparison"]
-    F --> H["Recommendation explanation<br/>selection metrics"]
-
-    G --> I["API results"]
-    H --> I
-
-    I --> A
-    A -->|"Recommendation viewed or selected"| C
+    IOS[SwiftUI client] -->|Context and authenticated requests| API[NestJS REST API]
+    ANDROID[Android client: shared system design] --> API
+    API --> DB[(PostgreSQL)]
+    ROUTES[Route provider adapter] --> API
+    DB --> OPER[BQ2, BQ4 and BQ5 processing]
+    OPER -->|Results and recommendationId| API
+    API --> IOS
+    IOS -->|Impression and selection events| EVENTS[Analytics ingestion]
+    EVENTS --> DB
+    DB --> METRICS[BQ8 explanation selection metrics]
 ```
 
+### Event contract
 
----
+`POST /api/v1/analytics/events` receives `clientEventId`, `recommendationId`, `eventType`, `selectedAlternative`, `platform` and `occurredAt`. The client uses `platform = IOS`, an ISO-8601 timestamp and a UUID created once per event. Impression payloads encode `selectedAlternative` as JSON `null`; selection payloads use `COOK`, `WALK` or `ORDER`.
 
-## Complete Application Architecture Design
+The explanation category is resolved by the backend from the recommendation. The event body contains no coordinates, passwords or authentication tokens; authentication travels in the HTTP header.
 
-### 1. Architectural Overview
+`AnalyticsTracker` attempts delivery up to three times for retryable errors, reusing the event id. It remembers impression ids in memory to avoid repeated submission for the same recommendation during the process lifetime. Delivery failures do not block the screen. There is no persistent offline queue: an event can be lost after retries or app termination.
 
-CampusMeal follows a client-server architecture supported by a single NestJS backend. The Android application developed in Kotlin and the iOS application developed in Swift consume the same versioned REST API (`/api/v1`).
+In the inspected backend implementation, `selectionRate` is the number of distinct selected recommendations divided by distinct displayed recommendations, grouped by explanation type. A selection also establishes that the recommendation was displayed. The rate ranges from 0 to 1 and is rounded to four decimals. `GET /api/v1/analytics/explanation-selection` exposes these metrics to an authorized analyst; the Swift app does not currently display this report.
 
-The backend centralizes authentication, inventory management, contextual recommendations, smart decision logic, external-service integration, and analytics processing. PostgreSQL stores the operational and analytical data.
+## 3. Complete Application Architecture Design
 
-**Diagram 1 — System Architecture**
+### Architectural overview
 
-## Diagram 1 — System Architecture
+The shared design uses one NestJS backend for Swift and Kotlin clients. It centralizes validation, authentication, recommendation rules and analytics so the platforms can use the same API contracts. PostgreSQL supports relationships among users, inventory, recommendations and events. External route-provider details are isolated behind an adapter.
+
+The iOS source was inspected at the revision above. Backend descriptions were cross-checked against the local `CampusMealBack` source. Android implementation and a production deployment were not independently validated in this review.
 
 ```mermaid
-flowchart TD
-    subgraph CLIENTS["Mobile clients"]
-        ANDROID["Android application — Kotlin"]
-        IOS["iOS application — Swift"]
+flowchart LR
+    subgraph Client[iOS application]
+        V[SwiftUI feature views]
+        C[ContextStore and LocationProvider]
+        R[Feature repositories]
+        N[APIClient]
+        S[SessionManager]
+        K[KeychainSessionStore]
+        V --> C
+        V --> R
+        R --> N
+        S --> K
+        S -->|Authorization and refresh callbacks| N
     end
-
-    subgraph BACKEND["CampusMeal backend — NestJS"]
-        API["REST API — /api/v1"]
-        AUTH["Authentication module"]
-        CORE["Users and inventory module"]
-        RECOMMEND["Context and recommendation module"]
-        ANALYTICS["Analytics module"]
-    end
-
-    DATABASE[("PostgreSQL database")]
-    EXTERNAL["External restaurant and route services"]
-
-    ANDROID -->|"HTTPS and JSON"| API
-    IOS -->|"HTTPS and JSON"| API
-
-    API --> AUTH
-    API --> CORE
-    API --> RECOMMEND
-    API --> ANALYTICS
-
-    AUTH --> DATABASE
-    CORE --> DATABASE
-    RECOMMEND --> DATABASE
-    ANALYTICS --> DATABASE
-
-    RECOMMEND -->|"Provider adapters"| EXTERNAL
+    N -->|JSON over HTTP in local development| API[NestJS API]
+    API --> DB[(PostgreSQL)]
+    API --> ROUTE[RouteProviderPort and adapters]
 ```
-**Diagram 1 justification**
 
-[WRITE HERE (team): why a single modular NestJS backend for both platforms, and why PostgreSQL. Points to cover: one source of business rules and data, clients focus on presentation/interaction/local state, the backend does validation/authentication/scoring/analytics.]
+**Why these boundaries:** views handle presentation and interaction; repositories define feature-specific requests; `APIClient` handles serialization and HTTP errors; `SessionManager` owns authentication state and token refresh. Features do not manipulate Keychain or implement their own authentication retry loops. `ContextStore` gives Home, Restaurants and Decision a common context.
 
-#### Main component responsibilities
+### Component responsibilities
 
-| Component | Main responsibilities |
-|---|---|
-| Android application | Kotlin user interface, context collection, authentication screens, recommendation presentation, local state and analytics-event generation |
-| iOS application | Swift implementation of the same user journeys using the shared API contract: `Core/Network` (APIClient), `Core/Session` (Keychain-backed SessionManager with automatic 401 refresh/retry), `Core/Location` (CLLocationManager wrapper), and one `Feature/<X>/` module per screen (models + repository + SwiftUI view) |
-| REST API | Common communication interface, request validation, API versioning and standardized responses |
-| Authentication module | Registration, login, password protection, JWT generation and authorization |
-| Users and inventory module | User profile, dietary preferences, budget, ingredients and expiration dates |
-| Context and recommendation module | Context processing, restaurant discovery, route estimation and smart comparison |
-| Analytics module | Interaction-event ingestion, BQ calculations and aggregated results |
-| PostgreSQL | Centralized operational and analytical data storage |
-| External services | Walking-route/time estimation via a Route Provider Port, isolating provider credentials and response shapes from business logic |
+| Component | Responsibility | Source |
+|---|---|---|
+| Navigation | Switch between Login and the Home / Inventory / Decide / Profile tabs | [Navigation](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/tree/702b258/iOS/Navigation) |
+| Network | JSON requests, typed decoding, HTTP error mapping and one retry after successful token refresh | [APIClient](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/blob/702b258/iOS/Core/Network/APIClient.swift) |
+| Session | Observable login state, Keychain token storage, refresh and logout operations | [SessionManager](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/blob/702b258/iOS/Core/Session/SessionManager.swift) |
+| Context | In-memory context and BQ4/BQ5 request construction | [ContextModels](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/blob/702b258/iOS/Feature/Context/ContextModels.swift) |
+| Location | Request device coordinates; return no coordinates on denial or location error | [LocationProvider](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/blob/702b258/iOS/Core/Location/LocationProvider.swift) |
+| Feature repositories | Auth, inventory, restaurant and comparison API contracts | [Features](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/tree/702b258/iOS/Feature) |
+| Analytics | Impression and selection submission with bounded retry | [AnalyticsTracker](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/blob/702b258/iOS/Core/Analytics/AnalyticsTracker.swift) |
+| Design system | Shared colors, Inter fonts and typography | [DesignSystem](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/tree/702b258/iOS/Core/DesignSystem) |
 
-### 2. Architectural Design and Component Communication
-
-The mobile clients communicate with the backend using HTTPS requests and JSON responses. Every protected operation includes a JWT access token.
-
-For contextual recommendations, the mobile application sends the available context, such as location, available time, budget and current date. The backend combines this information with the user's preferences, inventory and external restaurant or route data.
-
-**Diagram 2 — Contextual Recommendation Flow**
-
-## Diagram 2 — Contextual Recommendation Flow
+### Recommendation communication flow
 
 ```mermaid
 sequenceDiagram
-    participant Mobile as Mobile client
-    participant API as NestJS API
-    participant BQ as Recommendation service
-    participant DB as PostgreSQL
-    participant External as External services
-
-    Mobile->>API: Request recommendation with JWT and context
-    API->>API: Validate token and request data
-    API->>BQ: Send authenticated user and context
-    BQ->>DB: Read profile, preferences and inventory
-    DB-->>BQ: Return relevant user data
-    BQ->>External: Request nearby places and route estimates
-    External-->>BQ: Return restaurant and travel data
-    BQ->>BQ: Filter, score and explain alternatives
-    BQ->>DB: Store generated recommendation
-    BQ-->>API: Return ranked alternatives
-    API-->>Mobile: Return JSON result and explanation
-    Mobile->>API: Report viewed or selected option
-    API->>DB: Store analytics event
+    participant User
+    participant View as SwiftUI
+    participant Context as ContextStore
+    participant Repo as DecisionRepository
+    participant API as Backend
+    participant Tracker as AnalyticsTracker
+    User->>View: Save time, budget, diet and location
+    View->>Context: Update MealContext
+    View->>Repo: Compare using current context
+    Repo->>API: POST meal-decisions/compare
+    API-->>Repo: recommendationId and ranked alternatives
+    Repo-->>View: Decoded response
+    View->>Tracker: Record impression when alternatives exist
+    Tracker->>API: POST analytics/events
+    User->>View: Choose an alternative
+    View->>Tracker: Record selection
+    Tracker->>API: POST analytics/events
 ```
 
-**Diagram 2 justification**
+The shared `recommendationId` links the displayed comparison to analytics. Choosing an alternative marks the UI selection and submits an event; it does not place an order or initiate payment.
 
-The backend owns the entire Cook/Walk/Order comparison so both platforms always render the same ranking. The recommendation service combines three inputs: the context supplied by the mobile client (location, available time, budget, dietary preferences), the user's stored inventory (for the Cook candidate's expiring ingredients), and restaurant/route data obtained through the Route Provider adapter (for the Walk and Order candidates). Doing this calculation once, server-side, avoids Android and iOS ever computing different scores from the same inputs, and the `recommendationId` returned to the client is the same identifier later attached to BQ8 analytics events — connecting what the user saw to what they picked, without either mobile app needing to know how the score was derived.
+## 4. API Communication Contracts
 
-#### Main API communication contracts
+The current client base URL is `http://localhost:3000/api/v1/`, configured in `APIClient.shared`. Protected requests include `Authorization: Bearer <accessToken>`. Successful responses are decoded directly from the JSON root, without a generic `data` envelope.
 
-| Module | Endpoint | Purpose |
+| Operation | Endpoint | Swift consumer |
 |---|---|---|
-| Authentication | `POST /api/v1/auth/register` | Create a user account |
-| Authentication | `POST /api/v1/auth/login` | Authenticate the user and return tokens |
-| Authentication | `POST /api/v1/auth/refresh` | Rotate the access/refresh token pair |
-| Authentication | `POST /api/v1/auth/logout` | Revoke the current session |
-| Authentication | `GET /api/v1/auth/me` | Retrieve the authenticated user |
-| Inventory | `GET /api/v1/inventory` | Retrieve stored ingredients |
-| Inventory | `POST /api/v1/inventory` | Add an ingredient and expiration date |
-| Inventory | `PATCH /api/v1/inventory/:id` / `DELETE /api/v1/inventory/:id` | Update / deactivate an ingredient |
-| BQ2 | `GET /api/v1/inventory/expiring?withinDays=3` | Find products close to expiration, backend-ordered by priority |
-| BQ4 | `POST /api/v1/restaurants/search` | Obtain context-aware restaurants |
-| Restaurants | `GET /api/v1/restaurants/:id` | Restaurant detail and menu |
-| BQ5 | `POST /api/v1/meal-decisions/compare` | Compare cooking, walking and ordering |
-| Analytics | `POST /api/v1/analytics/events` | Register recommendation interactions (idempotent via `clientEventId`) |
-| BQ8 | `GET /api/v1/analytics/explanation-selection` | Obtain explanation-selection metrics (analyst role only) |
+| Register | `POST auth/register` | `AuthRepository` |
+| Login | `POST auth/login` | `AuthRepository` |
+| Refresh tokens | `POST auth/refresh` | `SessionManager` |
+| Logout | `POST auth/logout` | `SessionManager.endSession()`; no Profile button yet |
+| Expiring inventory | `GET inventory/expiring?withinDays=3` | `InventoryRepository` |
+| Restaurant search | `POST restaurants/search` | `RestaurantsRepository` |
+| Restaurant detail | `GET restaurants/:id` | `RestaurantsRepository` |
+| Meal comparison | `POST meal-decisions/compare` | `DecisionRepository` |
+| Analytics event | `POST analytics/events` | `AnalyticsTracker` |
 
-#### Standard API response
+The backend also defines inventory management and analyst-report endpoints. Their availability in the backend does not imply an implemented management or reporting screen in this Swift target.
 
-Successful responses return the resource's DTO directly at the JSON root — no `success`/`data` wrapper:
+Error decoding expects `statusCode`, `code`, `message`, `timestamp` and `path`. `APIError` maps HTTP statuses to typed client errors. After a protected request returns 401, the client attempts refresh and repeats that request once if refresh succeeds. Refresh failure clears the local session.
 
-```json
-{
-  "items": []
-}
-```
+## 5. Architectural and Design Patterns
 
-#### Standard API error
+| Pattern | Implementation | Reason |
+|---|---|---|
+| Client-server | Swift client calls the shared REST API | Centralizes data and business rules across platforms |
+| Repository per feature | `AuthRepository`, `InventoryRepository`, `RestaurantsRepository`, `DecisionRepository` | Keeps endpoint and DTO knowledge outside view layout |
+| Observable state | `@Observable` on `SessionManager` and `ContextStore`; SwiftUI `@State` for screen state | Updates the UI when observed state changes |
+| Dependency injection | Repositories accept an `APIClient`; the client accepts a `URLSession` | Allows controlled network behavior in tests |
+| Modular layered backend | NestJS controllers, services and persistence components | Separates request validation, business processing and storage |
+| Strategy | Time fit, budget fit, expiration priority and context compatibility strategies in the backend | Makes scoring rules independently changeable |
+| Adapter | `RouteProviderPort` with deterministic and external adapters | Separates route-provider configuration and response shapes from business rules |
 
-```json
-{
-  "statusCode": 400,
-  "code": "VALIDATION_ERROR",
-  "message": "availableMinutes must be greater than zero",
-  "timestamp": "2026-09-21T17:30:00.000Z",
-  "path": "/api/v1/restaurants/search"
-}
-```
+The current Swift implementation does not introduce a formal ViewModel for every feature: SwiftUI views own loading/result/error state and call small repositories. Analytics uses a dedicated tracker rather than a repository struct. The shared Android design uses MVVM; its implementation requires evidence from the Kotlin repository.
 
-#### Communication rules
+The backend comparison combines four strategy scores and associates an explanation with the result. Route-provider mode matters: the deterministic adapter is a local estimate, and its use is not evidence of a successful external-service call.
 
-- All protected endpoints require a valid JWT (`Authorization: Bearer <accessToken>`).
-- Request and response bodies use JSON; successful bodies have no wrapper, errors always use the shape above.
-- Coordinates are sent only when a context-aware request requires them, and are never persisted alongside recommendation or analytics history.
-- The API validates every DTO before invoking business logic.
-- External-service credentials remain in the backend, injected via environment variables.
-- Both clients use the same endpoint definitions and response models.
-- Error `code` values are stable so each client can branch on them without depending on the HTTP status alone.
-- Analytics events include a recommendation identifier, event type, platform and a client-generated idempotency id.
+### Architectural tactics
 
-### 3. Architectural Patterns and Design Patterns
+| Attribute | Implemented tactic | Practical limit |
+|---|---|---|
+| Security | Keychain token storage, bearer authentication and session refresh | Client behavior still needs live expiry and revocation testing |
+| Privacy | Coordinates belong to contextual requests, not analytics event payloads | Backend storage policies require separate verification |
+| Modifiability | Separate feature repositories, network core and backend strategies/adapters | Views still construct their repositories directly |
+| Availability | Loading/error states, retries and route-status banners | Analytics delivery is best-effort |
+| Context continuity | One observable in-memory context store | Context does not persist across process restarts |
+| Interoperability | Versioned REST API, JSON and typed DTOs | Client and backend contracts must remain aligned |
+| Testability | Injectable network dependencies | No automated test target is configured in this Xcode project |
 
-The mobile applications and backend use separate internal patterns suited to their responsibilities. The Android application uses MVVM and a Repository layer. The iOS application uses a lightweight Repository-per-feature pattern over a shared network/session core. The NestJS backend uses a modular layered architecture with Strategy and Adapter implementations.
+## 6. List of Implemented Features
 
-**Diagram 3 — Internal Patterns and Responsibilities**
+| Functionality | Implementation and visible behavior | Evidence |
+|---|---|---|
+| Authentication | Login and registration use the backend; tokens are stored in Keychain | [PR #25](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/25), [PR #26](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/26), [PR #27](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/27) |
+| BQ2 | Home and Inventory load expiring ingredients with loading, empty and error states | [PR #28](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/28) |
+| BQ4 | Restaurant search uses shared context; details load from the backend | [PR #29](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/29) |
+| Smart comparison / BQ5 | Displays backend scores, ranking and explanations for meal alternatives | [PR #30](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/30) |
+| Analytics / BQ8 input | Sends impression and selection events | [PR #31](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/31) |
+| Phone sensor | CoreLocation request with a usage-description entry in Info.plist | [PR #34](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/34) |
+| Context-aware flow | Home → Change edits time, budget, diet, delivery and location; manual Uniandes campus fallback | [PR #34](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/34) |
+| External-service integration boundary | The app displays backend route status and estimates | [PR #29](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/29); a live external-provider run is not established by source inspection |
 
-## Diagram 3 — Internal Patterns and Responsibilities
+### Team responsibility and contribution evidence
 
-```mermaid
-flowchart TD
-    subgraph MOBILE["Mobile architecture — Juan Pablo"]
-        UI["Compose or SwiftUI view"]
-        VM["ViewModel — MVVM"]
-        REPOSITORY["Repository pattern"]
-        REMOTE["Remote data source"]
-        UI --> VM
-        VM --> REPOSITORY
-        REPOSITORY --> REMOTE
-    end
+The original sprint plan assigns BQ2 to Juan Pablo, BQ4 to Natalia, BQ5 to Daniel and BQ8 to Carlos. iOS networking, session, authentication and context changes are traceable through PRs #25–#27 and #34; inventory, restaurants, decision and analytics are traceable through PRs #28–#31. Home and comparison presentation originated in issues #8 and #9, with tab navigation in PR #14.
 
-    subgraph SERVER["Backend architecture — Natalia"]
-        CONTROLLER["Controller layer"]
-        SERVICE["Application service layer"]
-        STRATEGY["Recommendation strategy"]
-        PORTS["Repository and provider ports"]
-        CONTROLLER --> SERVICE
-        SERVICE --> STRATEGY
-        SERVICE --> PORTS
-    end
+Merged pull requests establish integration history, not proof that every team member reviewed every feature. Individual authorship, review participation and Android implementation should be supported by the corresponding repository records.
 
-    DBADAPTER["PostgreSQL adapter"]
-    APIADAPTER["External-service adapter"]
+## 7. Branches and Integration Status
 
-    REMOTE -->|"REST request"| CONTROLLER
-    PORTS --> DBADAPTER
-    PORTS --> APIADAPTER
-```
-**Diagram 3 justification**
+The following feature branches are already published on GitHub, and their changes are merged into `develop`:
 
-[WRITE HERE (team): why MVVM+Repository on Android, why Repository-per-feature on iOS (simpler, no formal ViewModel because SwiftUI + `@Observable` already manages state), why separate layers + Strategy + Adapter on the backend. Key point: improves modifiability and testability — a provider or persistence implementation can change without touching the central recommendation rules or the screens.]
-
-### 4. Architectural Pattern Assignment
-
-| Architectural pattern | Application in CampusMeal | Responsible member | Contribution of the other members |
-|---|---|---|---|
-| MVVM | Organizes Android screens into UI, ViewModel and observable UI state | Juan Pablo | Reviews API state mapping and integration behavior |
-| Modular layered architecture | Organizes NestJS into controllers, application services, domain rules and infrastructure adapters | Natalia | Reviews contracts according to mobile requirements |
-| Repository-per-feature (iOS) | Each Swift feature (Auth, Inventory, Restaurants, Decision, Analytics) exposes one repository struct wrapping `APIClient` calls | **Daniel** | Carlos reviews UI integration and state handling |
-| Client-server | Connects Kotlin and Swift clients to one centralized backend | Shared | All members implement and validate their respective side of each API integration |
-| REST architecture | Defines resource-based endpoints, HTTP methods, status codes and JSON contracts | Shared | All members validate the contract through integration tests |
-
-#### Architectural-pattern contribution evidence
-
-- Juan Pablo contributes to the MVVM implementation by creating ViewModels, screen states and data flows for authentication, inventory, context and recommendations.
-- Natalia contributes to the modular layered architecture by creating NestJS modules, controllers, services and persistence boundaries.
-- Daniel contributes the iOS Repository-per-feature pattern (`AuthRepository`, `InventoryRepository`, `RestaurantsRepository`, `DecisionRepository`), each wrapping `Core/Network/APIClient` and `Core/Session/SessionManager`, plus the shared `Core/Network` and `Core/Session` layers every other Swift feature builds on.
-- All members contribute to client-server integration through API-contract definition, test requests and end-to-end feature validation.
-
-### 5. Design Pattern Assignment
-
-| Design pattern | Application | Responsible member | Expected implementation evidence |
-|---|---|---|---|
-| Repository | Provides a stable interface between ViewModels and remote or local data sources (Android); provides the same stable interface between SwiftUI views and `APIClient` (iOS) | Juan Pablo (Android) / **Daniel** (iOS) | Repository interfaces/structs, implementations and tests on each platform |
-| Strategy | Encapsulates the four independent scoring rules used to compare cook, walk and order alternatives | **Daniel** | `RecommendationStrategy` interface + `TimeFitStrategy`, `BudgetFitStrategy`, `ExpirationPriorityStrategy`, `ContextCompatibilityStrategy` (`src/recommendations/strategies/`) |
-| Adapter | Converts an external walking-route provider's response into internal domain models, isolating provider credentials/DTOs from business logic | **Daniel** | `RouteProviderPort` interface + `DeterministicRouteAdapter` (local dev, no network) and `ExternalRouteAdapter` (real provider), selected via `ROUTE_PROVIDER_MODE` (`src/routes/`) |
-| Observer through StateFlow / `@Observable` | Automatically updates UI when state changes | Juan Pablo (Android, StateFlow) / **Daniel** (iOS, Swift `@Observable` on `SessionManager` and `ContextStore`) | StateFlow-based ViewModels (Android); `@Observable` classes read directly by SwiftUI views (iOS) |
-| Dependency Injection | Provides repositories, services, strategies and adapters to their consumers | Shared | Hilt modules on Android, NestJS providers on the backend, default-parameter injection (`apiClient: APIClient = .shared`) on iOS |
-
-#### Strategy pattern (real code, backend)
-
-```typescript
-interface RecommendationStrategy {
-  readonly explanationType: ExplanationType;
-  calculate(input: RecommendationCandidateInput): RecommendationScore;
-}
-```
-
-Implementations: `TimeFitStrategy`, `BudgetFitStrategy`, `ExpirationPriorityStrategy`, `ContextCompatibilityStrategy`. The recommendation service averages the four scores for the overall ranking and reports whichever strategy scored highest as the `explanationType` — the same value BQ8 later groups by.
-
-Strategy was chosen over a single monolithic score calculation because each rule (time fit, budget fit, expiration priority, context compatibility) is a distinct, independently testable piece of business logic with its own inputs and its own notion of "good". Isolating them behind one interface means a rule can be tuned or replaced — for example, changing how heavily expiring ingredients are weighted — without touching how candidates are built or how the final ranking and tie-breaking work. It also gives BQ8 a natural, already-computed label (`explanationType`) for grouping selection rates, instead of having to re-derive "why" a recommendation won after the fact.
-
-#### Adapter pattern (real code, backend)
-
-```typescript
-interface RouteProviderPort {
-  getWalkingTimes(origin: Coordinates, destinations: Coordinates[]): Promise<RouteMatrixResult>;
-}
-```
-
-The Adapter isolates the external walking-route provider's request/response shape and credentials from the rest of the backend — `RestaurantsService` and the BQ5 recommendation service only ever depend on `RouteProviderPort`, never on a specific provider's DTOs. This made it possible to develop and test the whole app against `DeterministicRouteAdapter` (a haversine-distance calculation with no network call and no API key) while keeping `ExternalRouteAdapter` ready to swap in via a single environment variable (`ROUTE_PROVIDER_MODE`) once a real provider is configured — and a provider outage degrades to `UNAVAILABLE`/`PARTIAL` route data instead of breaking the restaurant or decision endpoints.
-
-#### Repository pattern (real code, iOS)
-
-```swift
-struct DecisionRepository {
-    private let apiClient: APIClient
-    init(apiClient: APIClient = .shared) { self.apiClient = apiClient }
-
-    func compare(_ request: CompareMealOptionsRequest) async throws -> CompareMealOptionsResponse {
-        let endpoint = APIEndpoint(path: "meal-decisions/compare", method: .post, body: request)
-        return try await apiClient.send(endpoint)
-    }
-}
-```
-
-Every Swift feature (Auth, Inventory, Restaurants, Decision) has its own small repository struct instead of one shared network client scattered across views. Each repository only knows its own endpoint(s) and request/response shapes; it delegates authentication, the base URL, and the 401 refresh/retry flow entirely to the shared `Core/Network/APIClient` and `Core/Session/SessionManager`. That separation is what let each feature (issues #20–#24 and #33) be built and tested independently against the real backend without any feature needing to know how another one talks to the network.
-
-### 6. Architectural Tactics
-
-| Quality attribute | Tactic | Application in CampusMeal | Responsible |
-|---|---|---|---|
-| Security | Authentication and authorization | JWT access tokens, protected endpoints and user ownership checks | Natalia: backend validation; Juan Pablo/Daniel: secure client session handling (Room-backed on Android, Keychain-backed `SessionManager` on iOS) |
-| Security | Password protection | Password hashing (Argon2id) and exclusion of password hashes from API responses | Backend team |
-| Privacy | Data minimization | Exact user coordinates are used only during the request and never stored in recommendation or analytics history | Shared |
-| Modifiability | Separation of concerns | UI, business rules, persistence and external integrations use separate components on every platform | Shared |
-| Modifiability | Stable interfaces | Repositories, strategies and adapters communicate through defined contracts | Shared |
-| Interoperability | Versioned REST API | Kotlin and Swift use `/api/v1` and the same JSON schema | Shared |
-| Availability | Timeout and controlled retry | External route-provider requests have a configurable timeout (`ROUTE_PROVIDER_TIMEOUT_MS`) and fail gracefully to `UNAVAILABLE`/`PARTIAL` instead of crashing | Daniel (backend) |
-| Availability | Graceful degradation | The UI presents retry and unavailable-service states when data cannot be obtained; a denied location permission falls back to manual campus selection instead of blocking the app (iOS `Feature/Context`) | Juan Pablo (Android) / Daniel (iOS) |
-| Performance | Database indexing | Indexes on user, expiration date, recommendation and event timestamp | Backend team |
-| Performance | Local state preservation | ViewModels retain screen state during configuration changes (Android); `@Observable` stores retain state across navigation (iOS) | Juan Pablo / Daniel |
-| Testability | Dependency injection | Mock repositories, strategies and provider adapters can replace production implementations; iOS repositories default-inject `APIClient.shared` so tests can substitute a fake | Shared |
-| Observability | Structured events and logs | Requests, errors and recommendation interactions use identifiers and timestamps; analytics events are idempotent via `clientEventId` | Carlos: storage/aggregation; Daniel: iOS event generation (`AnalyticsTracker`) |
-
-### 7. Cross-Feature Participation
-
-| Required functionality | Juan Pablo contribution | Natalia contribution | Daniel contribution | Carlos contribution |
-|---|---|---|---|---|
-| Type 2 Business Question | Implements request states and BQ2 result visualization (Android) | Implements BQ4 queries, calculations and endpoint | Implements BQ5 backend + iOS `DecisionRepository` | Reviews iOS `ComparisonView` integration |
-| Context-aware functionality | Collects location, time, budget and permission state (Android) | Validates context and applies it to restaurant filtering (backend) | Implements iOS `Feature/Context` (device location + manual campus fallback) | — |
-| Smart feature | — | — | Implements the BQ5 recommendation strategies (backend) and wires it end to end | Implements the iOS `ComparisonView` presentation and "Choose" interaction |
-| Authentication | Implements registration, login and authenticated navigation (Android) | Implements credentials, password hashing, JWT and authorization (backend) | Implements iOS `AuthRepository` + Keychain-backed `SessionManager` | Reviews iOS auth UI states |
-| External services | Implements loading, error and unavailable-provider UI states (Android) | — | Implements the `RouteProviderPort` adapter (backend) | — |
-| Backend-connected feature | Integrates recommendation repositories with the REST API (Android) | Implements recommendation endpoints and database persistence | Implements the iOS networking core (`Core/Network`, `Core/Session`) all features build on | — |
-| Analytics | Generates viewed/selected interaction events (Android) *[WRITE HERE (Juan Pablo/Natalia): actual status — see note below]* | — | — | Implements `POST analytics/events` + `GET explanation-selection` (backend, BQ8) and the iOS `AnalyticsTracker` |
-
-> ⚠️ [WRITE HERE / VERIFY WITH THE TEAM]: check whether Android's `AnalyticsTracker` is already connected to the real backend or is still `NoOpAnalyticsTracker`, and whether Android's Decision screen is already wired to `MealDecisionRepository` or still shows a placeholder. If either one is still unwired, say so explicitly here instead of reporting it as done — it's better to be honest in the wiki than to have a TA discover it while testing the app.
-
-### 8. Main Architectural Decisions
-
-| Decision | Rationale |
+| Branch | Integration |
 |---|---|
-| One NestJS backend | Ensures consistent business rules for Android and iOS |
-| Modular monolith | Reduces deployment complexity while preserving clear module boundaries |
-| PostgreSQL | Supports users, inventory, recommendations and analytics relations in one persistent database |
-| REST with JSON, no envelope | Direct interoperability with Retrofit (Kotlin) and `Codable`/`URLSession` (Swift) — no generic wrapper to unwrap on either client |
-| MVVM on Android / Repository-per-feature on iOS | Each platform separates UI rendering from asynchronous operations using the idiom natural to its framework |
-| Backend recommendation processing | Produces the same ranking and explanation on both platforms — clients never recalculate or reorder |
-| External-service adapters | Limits provider-specific code to replaceable infrastructure components |
-| Analytics events | Provides measurable evidence for recommendation usage and BQ8, idempotent via `clientEventId` |
-| Versioned API | Allows future contract changes while protecting existing clients |
+| `feature/inventory-#21` | [PR #28](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/28) |
+| `feature/restaurants-#22` | [PR #29](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/29) |
+| `feature/decision-#23` | [PR #30](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/30) |
+| `feature/analytics-#24` | [PR #31](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/31) |
 
-### 9. Resulting Architecture
+`develop` also contains the context/location integration from [PR #34](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/34). Use `develop` to review the combined Sprint 2 implementation while [PR #35](https://github.com/ConstruccionAplicacionesMovilesGrupo24/Sprint-2-Swift/pull/35) remains open. Older local demonstration work is not the basis of this page.
 
-The proposed architecture supports all minimum Sprint 2 functionalities using a shared backend:
+## 8. Execution and Validation
 
-- Authentication is handled through the NestJS authentication module, with Keychain/Room-backed session storage on each client.
-- BQ2 identifies ingredients close to expiration.
-- BQ4 generates context-aware restaurant recommendations.
-- BQ5 provides the smart cook–walk–order comparison via a Strategy-pattern scoring engine.
-- BQ8 processes recommendation-interaction events into explanation-selection rates.
-- An external walking-route service is accessed through a backend Adapter, swappable without touching business logic.
-- Android and iOS consume the same API contracts and receive consistent results.
-- All four team members contribute to every required architectural/design pattern and functionality area.
+1. Check out `develop` and open `CampusMeal/CampusMeal.xcodeproj` in Xcode.
+2. Select the `CampusMeal` scheme and an available iOS Simulator.
+3. Start the shared backend and its database using the backend repository's configuration and seed instructions.
+4. Confirm the API URL. The current `localhost` address is intended for local development; a physical phone needs an address it can reach and an appropriate transport configuration.
+5. Register or log in, open Home, edit context and exercise Inventory, Restaurants and Decide.
+6. Check loading, empty and failure states as well as successful responses.
 
----
+The reviewed build used the installed Xcode and iPhoneSimulator 27.0 SDK. The compiler invocation resolved the application target to iOS 17.0; the project uses the recommended deployment-target setting at target level. Use the resolved target settings when selecting a device.
 
-## Screenshots
+See [Review and validation](Review-and-validation) for the build result, reproducible checks and outstanding issues. Compilation does not establish successful login, database connectivity, GPS behavior or analytics ingestion.
 
-| View | Platform | Responsible |
-|---|---|---|
-| Login | iOS | Daniel |
-| Home | iOS | Carlos / Daniel |
-| Restaurants | iOS | Daniel |
-| Decision (Cook/Walk/Order) | iOS | Daniel / Carlos |
-| Context | iOS | Daniel |
-| *(equivalent views)* | Android | Juan Pablo / Natalia |
+## 9. Screenshots and Demonstration Evidence
 
----
+No current-build screenshots or demonstration video were supplied with the reviewed wiki. The following evidence is still to be captured from the documented revision:
 
-## List of Implemented Features
+| Screen or flow | Evidence to capture |
+|---|---|
+| Login / registration | Successful authentication and an error state |
+| Home / Inventory | Backend expiration data and empty state |
+| Context | Device-location permission and manual-campus fallback |
+| Restaurants | Filtered results, restaurant detail and unavailable-route state |
+| Decide | Backend-ranked alternatives, explanation and chosen alternative |
+| Analytics | Matching backend event records and authorized BQ8 report |
 
-*(New section — the deliverable requires it explicitly and it did not exist in the wiki. "Failure to submit this component will result in the deliverable not being graded".)*
+## 10. Remaining Work
 
-### iOS (Swift)
-
-| Required functionality | Implementation | Responsible | Evidence |
-|---|---|---|---|
-| Phone sensor | GPS via `CoreLocation` (`Core/Location/LocationProvider.swift`) | Daniel Vargas | Issue #33 |
-| Type 2 Business Question | BQ5 Cook-Walk-Order | Daniel Vargas | Issue #23 |
-| Context-aware | `Feature/Context/` — real device location or manual campus, time, budget, diet | Daniel Vargas | Issue #33 |
-| Smart feature | Cook/Walk/Order comparison with the Strategy pattern | Daniel Vargas | Issues #6, #23 |
-| Authentication | Real login/registration, JWT + Keychain | Daniel Vargas | Issue #20 |
-| External service | External walking-route provider, result visible in the app | Daniel Vargas | Issue #4 |
-
-### Android (Kotlin)
-
-*[WRITE HERE (Juan Pablo/Natalia): equivalent table with real data — not filled in here because Android's code wasn't verified with the same level of detail as iOS/backend. Remember to honestly flag whether Decision or Analytics still lack a connected real UI.]*
+Profile remains a placeholder; logout exists in the session layer but has no visible Profile control. Inventory currently exposes the expiring-items query rather than full create/edit/delete management. Analytics lacks durable offline delivery. Context changes update the shared state, but loaded results need a new request to match it. These limitations and the remaining runtime checks are detailed in [Review and validation](Review-and-validation).
